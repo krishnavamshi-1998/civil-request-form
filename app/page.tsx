@@ -21,7 +21,7 @@ export default function TrackerPortal() {
     location: '',
     expectedReturn: '',
     issuedTo: 'Civil Dept',
-    jiraTicket: '', // Added tracking key for Jira ticket data allocation
+    jiraTicket: '',
   });
 
   const [department, setDepartment] = useState<'Civil' | 'Other'>('Civil');
@@ -51,7 +51,6 @@ export default function TrackerPortal() {
   const supervisorRef = useRef<HTMLDivElement>(null);
   const itemsRefs = useRef<{ [key: number]: HTMLDivElement | null }>({});
 
-  // Restore temporary form layout memory profile on initial component mount
   useEffect(() => {
     try {
       const savedMode = sessionStorage.getItem('civil_form_mode');
@@ -72,7 +71,6 @@ export default function TrackerPortal() {
     }
   }, []);
 
-  // Backup active layout variables to browser session storage loop
   useEffect(() => {
     if (loading) return;
     sessionStorage.setItem('civil_form_mode', formMode);
@@ -83,7 +81,6 @@ export default function TrackerPortal() {
     sessionStorage.setItem('civil_item_search', JSON.stringify(itemSearch));
   }, [formMode, formData, department, items, supSearch, itemSearch, loading]);
 
-  // Independent asynchronous dataset collection loop
   useEffect(() => {
     async function fetchDropdownData() {
       try {
@@ -199,7 +196,13 @@ export default function TrackerPortal() {
       updated[index] = { ...updated[index], type: value, itemName: '' };
       setItemSearch({ ...itemSearch, [index]: '' });
     } else if (field === 'quantity') {
-      updated[index].quantity = value.replace(/[^0-9]/g, '');
+      // Clean string allowing digits and a single decimal point
+      let cleanVal = value.replace(/[^0-9.]/g, '');
+      const parts = cleanVal.split('.');
+      if (parts.length > 2) {
+        cleanVal = `${parts[0]}.${parts.slice(1).join('')}`;
+      }
+      updated[index].quantity = cleanVal;
     } else {
       updated[index] = { ...updated[index], [field]: value };
     }
@@ -207,17 +210,21 @@ export default function TrackerPortal() {
   };
 
   const handleStepQuantity = (index: number, direction: 'up' | 'down') => {
-    const currentNum = parseInt(items[index].quantity, 10) || 0;
+    const currentNum = parseFloat(items[index].quantity) || 0;
+    // Step by 0.5 for decimal convenience (change step to 1 if preferred)
+    const step = 0.5;
     if (direction === 'up') {
-      updateItemField(index, 'quantity', String(currentNum + 1));
+      const nextVal = Math.round((currentNum + step) * 100) / 100;
+      updateItemField(index, 'quantity', String(nextVal));
     } else {
-      updateItemField(index, 'quantity', String(Math.max(1, currentNum - 1)));
+      const nextVal = Math.max(0.5, Math.round((currentNum - step) * 100) / 100);
+      updateItemField(index, 'quantity', String(nextVal));
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const hasInvalidQuantity = items.some(i => !i.quantity || parseInt(String(i.quantity), 10) <= 0);
+    const hasInvalidQuantity = items.some(i => !i.quantity || parseFloat(String(i.quantity)) <= 0);
 
     if (!formData.supervisor || !formData.issuedTo || items.some(i => !i.itemName)) {
       setMessage({ text: 'Please complete all required fields and item selections.', isError: true });
@@ -229,7 +236,6 @@ export default function TrackerPortal() {
       return;
     }
 
-    // Explicit verification ensuring Jira logs accompany raw material context submissions
     if (formMode === 'raw_materials' && !formData.jiraTicket.trim()) {
       setMessage({ text: 'Jira Ticket Number is required for raw materials.', isError: true });
       return;
@@ -240,7 +246,7 @@ export default function TrackerPortal() {
 
     const formattedItems = items.map(item => ({
       ...item,
-      quantity: parseInt(String(item.quantity), 10)
+      quantity: parseFloat(String(item.quantity))
     }));
 
     try {
@@ -329,7 +335,6 @@ export default function TrackerPortal() {
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             
-            {/* SUPERVISOR DROPDOWN */}
             <div className="flex flex-col space-y-1 relative col-span-1 sm:col-span-2" ref={supervisorRef}>
               <div className="flex justify-between items-center">
                 <label className="text-sm font-medium text-gray-700">Supervisor Name</label>
@@ -375,7 +380,6 @@ export default function TrackerPortal() {
               </div>
             </div>
 
-            {/* ISSUED TO DEPARTMENT TOGGLE ROW */}
             <div className="flex flex-col col-span-1 sm:col-span-2 bg-gray-50 p-4 rounded-md border border-gray-200">
               <label className="block text-sm font-medium text-gray-700 mb-2">Issued To</label>
               <div className="flex gap-2">
@@ -400,7 +404,6 @@ export default function TrackerPortal() {
               </div>
             </div>
 
-            {/* JIRA TICKET NO. FIELD (Only displays for raw materials mode) */}
             {formMode === 'raw_materials' && (
               <div className="flex flex-col space-y-1 col-span-1 sm:col-span-2">
                 <label className="text-sm font-medium text-gray-700">Jira Ticket No.</label>
@@ -415,7 +418,6 @@ export default function TrackerPortal() {
               </div>
             )}
 
-            {/* LOCATION SITE */}
             <div className="flex flex-col space-y-1 col-span-1 sm:col-span-2">
               <label className="text-sm font-medium text-gray-700">Location / Site</label>
               <input
@@ -427,7 +429,6 @@ export default function TrackerPortal() {
               />
             </div>
 
-            {/* EXPECTED RETURN DATE FIELD */}
             <div className="flex flex-col space-y-1 col-span-1 sm:col-span-2">
               <label className="text-sm font-medium text-gray-700">
                 Expected Return Date {(formMode === 'consumable' || formMode === 'raw_materials') ? '(Optional)' : ''}
@@ -444,7 +445,6 @@ export default function TrackerPortal() {
 
           <hr className="border-gray-200" />
 
-          {/* REQUESTED ITEMS SECTION */}
           <div>
             <h2 className="text-lg font-semibold text-gray-700 mb-3">Requested Items Checklist</h2>
             {loading ? (
@@ -531,7 +531,14 @@ export default function TrackerPortal() {
                         <label className="text-xs font-medium text-gray-600">Quantity</label>
                         <div className="qty-container-block flex items-center bg-white border border-gray-300 rounded-md h-[38px] overflow-hidden shadow-sm">
                           <button type="button" className="px-3 h-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold" onClick={() => handleStepQuantity(index, 'down')}>-</button>
-                          <input type="text" className="w-full text-center text-sm font-semibold text-gray-800 outline-none bg-transparent" value={item.quantity} onChange={(e) => updateItemField(index, 'quantity', e.target.value)} />
+                          <input 
+                            type="text" 
+                            inputMode="decimal"
+                            placeholder="0.0"
+                            className="w-full text-center text-sm font-semibold text-gray-800 outline-none bg-transparent px-1" 
+                            value={item.quantity} 
+                            onChange={(e) => updateItemField(index, 'quantity', e.target.value)} 
+                          />
                           <button type="button" className="px-3 h-full bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold" onClick={() => handleStepQuantity(index, 'up')}>+</button>
                         </div>
                       </div>
