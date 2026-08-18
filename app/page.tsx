@@ -212,7 +212,7 @@ export default function TrackerPortal() {
   const handleStepQuantity = (index: number, direction: 'up' | 'down') => {
     const currentNum = parseFloat(items[index].quantity) || 0;
     // Step by 0.5 for decimal convenience (change step to 1 if preferred)
-    const step = 0.5;
+    const step = 1;
     if (direction === 'up') {
       const nextVal = Math.round((currentNum + step) * 100) / 100;
       updateItemField(index, 'quantity', String(nextVal));
