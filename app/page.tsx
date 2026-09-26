@@ -10,11 +10,14 @@ interface DropdownItem {
 interface FormItem {
   type: 'Tools' | 'Machine' | 'Consumable' | 'Raw Material';
   itemName: string;
-  quantity: string; 
+  quantity: string;
 }
 
+type FormMode = 'selection' | 'returnable' | 'consumable' | 'raw_materials';
+type DepartmentType = 'Civil' | 'Other';
+
 export default function TrackerPortal() {
-  const [formMode, setFormMode] = useState<'selection' | 'returnable' | 'consumable' | 'raw_materials'>('selection');
+  const [formMode, setFormMode] = useState<FormMode>('selection');
 
   const [formData, setFormData] = useState({
     supervisor: '',
@@ -24,7 +27,7 @@ export default function TrackerPortal() {
     jiraTicket: '',
   });
 
-  const [department, setDepartment] = useState<'Civil' | 'Other'>('Civil');
+  const [department, setDepartment] = useState<DepartmentType>('Civil');
   const [items, setItems] = useState<FormItem[]>([
     { type: 'Tools', itemName: '', quantity: '' }
   ]);
@@ -38,14 +41,14 @@ export default function TrackerPortal() {
 
   const [rawItems, setRawItems] = useState<DropdownItem[]>([]); 
 
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState({ text: '', isError: false });
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [message, setMessage] = useState<{ text: string; isError: boolean }>({ text: '', isError: false });
 
-  const [supOpen, setSupOpen] = useState(false);
+  const [supOpen, setSupOpen] = useState<boolean>(false);
   const [itemOpen, setItemOpen] = useState<{ [key: number]: boolean }>({});
 
-  const [supSearch, setSupSearch] = useState('');
+  const [supSearch, setSupSearch] = useState<string>('');
   const [itemSearch, setItemSearch] = useState<{ [key: number]: string }>({});
 
   const supervisorRef = useRef<HTMLDivElement>(null);
@@ -60,9 +63,9 @@ export default function TrackerPortal() {
       const savedSupSearch = sessionStorage.getItem('civil_sup_search');
       const savedItemSearch = sessionStorage.getItem('civil_item_search');
 
-      if (savedMode) setFormMode(savedMode as any);
+      if (savedMode) setFormMode(savedMode as FormMode);
       if (savedFormData) setFormData(JSON.parse(savedFormData));
-      if (savedDept) setDepartment(savedDept as any);
+      if (savedDept) setDepartment(savedDept as DepartmentType);
       if (savedItems) setItems(JSON.parse(savedItems));
       if (savedSupSearch) setSupSearch(savedSupSearch);
       if (savedItemSearch) setItemSearch(JSON.parse(savedItemSearch));
@@ -89,12 +92,12 @@ export default function TrackerPortal() {
         
         if (json.success) {
           setSupervisors(json.supervisors || []);
-          setTools((json.tools || []).map((t: any) => ({ name: String(t), stock: 'Live' })));
-          setMachines((json.machines || []).map((m: any) => ({ name: String(m), stock: 'Live' })));
+          setTools((json.tools || []).map((t: string | number) => ({ name: String(t), stock: 'Live' })));
+          setMachines((json.machines || []).map((m: string | number) => ({ name: String(m), stock: 'Live' })));
           
           setConSupervisors(json.consumableSupervisors || []);
-          setConItems((json.consumableItems || []).map((i: any) => ({ name: String(i), stock: 'Live' })));
-          setRawItems((json.rawItems || []).map((r: any) => ({ name: String(r), stock: 'Live' })));
+          setConItems((json.consumableItems || []).map((i: string | number) => ({ name: String(i), stock: 'Live' })));
+          setRawItems((json.rawItems || []).map((r: string | number) => ({ name: String(r), stock: 'Live' })));
         }
       } catch (err) {
         console.error('Failed to load tracking data drop values:', err);
@@ -134,8 +137,10 @@ export default function TrackerPortal() {
   useEffect(() => {
     setFormData(prev => ({
       ...prev,
-      issuedTo: department === 'Civil' ? 'Civil Dept' : 'Other Depts'
+      issuedTo: department === 'Civil' ? 'Civil Dept' : 'Other Depts',
+      supervisor: '' // Resets supervisor selection when switching departments
     }));
+    setSupSearch('');
   }, [department]);
 
   const handleModeSelection = (mode: 'returnable' | 'consumable' | 'raw_materials') => {
@@ -190,14 +195,13 @@ export default function TrackerPortal() {
     }
   };
 
-  const updateItemField = (index: number, field: keyof FormItem, value: any) => {
+  const updateItemField = (index: number, field: keyof FormItem, value: FormItem[keyof FormItem]) => {
     const updated = [...items];
     if (field === 'type') {
-      updated[index] = { ...updated[index], type: value, itemName: '' };
+      updated[index] = { ...updated[index], type: value as FormItem['type'], itemName: '' };
       setItemSearch({ ...itemSearch, [index]: '' });
     } else if (field === 'quantity') {
-      // Clean string allowing digits and a single decimal point
-      let cleanVal = value.replace(/[^0-9.]/g, '');
+      let cleanVal = String(value).replace(/[^0-9.]/g, '');
       const parts = cleanVal.split('.');
       if (parts.length > 2) {
         cleanVal = `${parts[0]}.${parts.slice(1).join('')}`;
@@ -211,7 +215,6 @@ export default function TrackerPortal() {
 
   const handleStepQuantity = (index: number, direction: 'up' | 'down') => {
     const currentNum = parseFloat(items[index].quantity) || 0;
-    // Step by 0.5 for decimal convenience (change step to 1 if preferred)
     const step = 1;
     if (direction === 'up') {
       const nextVal = Math.round((currentNum + step) * 100) / 100;
@@ -335,51 +338,7 @@ export default function TrackerPortal() {
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             
-            <div className="flex flex-col space-y-1 relative col-span-1 sm:col-span-2" ref={supervisorRef}>
-              <div className="flex justify-between items-center">
-                <label className="text-sm font-medium text-gray-700">Supervisor Name</label>
-                {loading && <span className="text-xs text-blue-500 animate-pulse">Syncing catalog...</span>}
-              </div>
-              <div className="relative">
-                <input
-                  type="text"
-                  required
-                  placeholder={loading ? "Loading lists..." : "🔍 Search & select supervisor..."}
-                  className="w-full bg-gray-50 border border-gray-300 rounded-md p-2 text-sm text-gray-800 focus:ring-1 focus:ring-blue-500 outline-none"
-                  value={supSearch}
-                  onFocus={() => !loading && setSupOpen(true)}
-                  onChange={(e) => {
-                    setSupSearch(e.target.value);
-                    setSupOpen(true);
-                    if (formData.supervisor) setFormData({ ...formData, supervisor: '' });
-                  }}
-                />
-                {supOpen && (
-                  <div className="absolute z-50 w-full mt-1 bg-white border border-gray-300 rounded-md max-h-60 overflow-y-auto shadow-lg">
-                    {filteredSupervisors.length === 0 ? (
-                      <div className="p-2 text-sm text-gray-500">No supervisors found</div>
-                    ) : (
-                      <div className="divide-y divide-gray-100">
-                        {filteredSupervisors.map((name, i) => (
-                          <div
-                            key={i}
-                            className="p-2 text-sm text-gray-800 hover:bg-blue-500 hover:text-white cursor-pointer transition-colors"
-                            onClick={() => {
-                              setFormData({ ...formData, supervisor: name });
-                              setSupSearch(name);
-                              setSupOpen(false);
-                            }}
-                          >
-                            {name}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
+            {/* Issued To Department Toggle */}
             <div className="flex flex-col col-span-1 sm:col-span-2 bg-gray-50 p-4 rounded-md border border-gray-200">
               <label className="block text-sm font-medium text-gray-700 mb-2">Issued To</label>
               <div className="flex gap-2">
@@ -402,6 +361,68 @@ export default function TrackerPortal() {
                   Other Depts
                 </button>
               </div>
+            </div>
+
+            {/* Dynamic Supervisor Field */}
+            <div className="flex flex-col space-y-1 relative col-span-1 sm:col-span-2" ref={supervisorRef}>
+              <div className="flex justify-between items-center">
+                <label className="text-sm font-medium text-gray-700">Supervisor Name</label>
+                {loading && department === 'Civil' && (
+                  <span className="text-xs text-blue-500 animate-pulse">Syncing catalog...</span>
+                )}
+              </div>
+
+              {department === 'Civil' ? (
+                /* Searchable Dropdown for Civil Dept */
+                <div className="relative">
+                  <input
+                    type="text"
+                    required
+                    placeholder={loading ? "Loading lists..." : "🔍 Search & select supervisor..."}
+                    className="w-full bg-gray-50 border border-gray-300 rounded-md p-2 text-sm text-gray-800 focus:ring-1 focus:ring-blue-500 outline-none"
+                    value={supSearch}
+                    onFocus={() => !loading && setSupOpen(true)}
+                    onChange={(e) => {
+                      setSupSearch(e.target.value);
+                      setSupOpen(true);
+                      if (formData.supervisor) setFormData({ ...formData, supervisor: '' });
+                    }}
+                  />
+                  {supOpen && (
+                    <div className="absolute z-50 w-full mt-1 bg-white border border-gray-300 rounded-md max-h-60 overflow-y-auto shadow-lg">
+                      {filteredSupervisors.length === 0 ? (
+                        <div className="p-2 text-sm text-gray-500">No supervisors found</div>
+                      ) : (
+                        <div className="divide-y divide-gray-100">
+                          {filteredSupervisors.map((name, i) => (
+                            <div
+                              key={i}
+                              className="p-2 text-sm text-gray-800 hover:bg-blue-500 hover:text-white cursor-pointer transition-colors"
+                              onClick={() => {
+                                setFormData({ ...formData, supervisor: name });
+                                setSupSearch(name);
+                                setSupOpen(false);
+                              }}
+                            >
+                              {name}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* Text Input Field for Other Depts */
+                <input
+                  type="text"
+                  required
+                  placeholder="Type supervisor name..."
+                  className="w-full bg-gray-50 border border-gray-300 rounded-md p-2 text-sm text-gray-800 focus:ring-1 focus:ring-blue-500 outline-none"
+                  value={formData.supervisor}
+                  onChange={(e) => setFormData({ ...formData, supervisor: e.target.value })}
+                />
+              )}
             </div>
 
             {formMode === 'raw_materials' && (
@@ -477,7 +498,7 @@ export default function TrackerPortal() {
                           <select
                             className="w-full bg-white border border-gray-300 rounded-md p-2 text-sm text-gray-800 outline-none focus:ring-1 focus:ring-blue-500"
                             value={item.type}
-                            onChange={(e) => updateItemField(index, 'type', e.target.value as any)}
+                            onChange={(e) => updateItemField(index, 'type', e.target.value as FormItem['type'])}
                           >
                             <option value="Tools" className="text-gray-800">Tools</option>
                             <option value="Machine" className="text-gray-800">Machine</option>
