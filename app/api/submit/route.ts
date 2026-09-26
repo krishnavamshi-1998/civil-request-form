@@ -6,8 +6,10 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     
-    // 🛠️ Grab the value dynamically, covering whatever key-name your frontend is using!
+    // Grab the values dynamically covering potential key naming variations
     const jiraTicketNo = body.jiraTicketNumber || body.jiraTicketNo || body.jiraTicket || '';
+    const rawManualMobile = body.supervisorMobile || body.supervisorContact || body.mobile || '';
+    
     const { supervisor, location, expectedReturn, issuedTo, items, formClass } = body;
 
     if (!supervisor || !items || !Array.isArray(items) || items.length === 0) {
@@ -30,35 +32,41 @@ export async function POST(request: Request) {
     const sheets = google.sheets({ version: 'v4', auth });
 
     // ===================================================================================
-    // 🔍 LOOKUP: FETCH CONTACT FROM "Tools and Machines Master Stock" (ROW 2 HEADERS)
+    // 🔍 SUPERVISOR MOBILE NUMBER RESOLUTION LOGIC
     // ===================================================================================
-    let supervisorMobile = '';
-    try {
-      const masterStockResponse = await sheets.spreadsheets.values.get({
-        spreadsheetId,
-        range: `'Tools and Machines Master Stock'!1:500`, 
-      });
-      const masterRows = masterStockResponse.data.values || [];
-      
-      if (masterRows.length > 1) {
-        const masterHeaders = masterRows[1].map(h => String(h).trim().toLowerCase());
-        const supNameIdx = masterHeaders.findIndex(h => h.includes('supervisor name') || h === 'supervisor');
-        const supContactIdx = masterHeaders.findIndex(h => h.includes('supervisor contact') || h === 'contact');
+    let supervisorMobile = String(rawManualMobile).trim();
 
-        if (supNameIdx !== -1 && supContactIdx !== -1) {
-          const matchedRow = masterRows.slice(2).find(row => {
-            const cellValue = row[supNameIdx] ? String(row[supNameIdx]).trim().toLowerCase() : '';
-            const searchValue = String(supervisor).trim().toLowerCase();
-            return cellValue === searchValue;
-          });
-          
-          if (matchedRow && matchedRow[supContactIdx]) {
-            supervisorMobile = String(matchedRow[supContactIdx]).trim();
+    // If Civil Dept is selected, attempt to auto-populate contact from Master Stock sheet
+    const isCivilDept = String(issuedTo).toLowerCase().includes('civil');
+    
+    if (isCivilDept) {
+      try {
+        const masterStockResponse = await sheets.spreadsheets.values.get({
+          spreadsheetId,
+          range: `'Tools and Machines Master Stock'!1:500`, 
+        });
+        const masterRows = masterStockResponse.data.values || [];
+        
+        if (masterRows.length > 1) {
+          const masterHeaders = masterRows[1].map(h => String(h).trim().toLowerCase());
+          const supNameIdx = masterHeaders.findIndex(h => h.includes('supervisor name') || h === 'supervisor');
+          const supContactIdx = masterHeaders.findIndex(h => h.includes('supervisor contact') || h.includes('contact') || h.includes('mobile'));
+
+          if (supNameIdx !== -1 && supContactIdx !== -1) {
+            const matchedRow = masterRows.slice(2).find(row => {
+              const cellValue = row[supNameIdx] ? String(row[supNameIdx]).trim().toLowerCase() : '';
+              const searchValue = String(supervisor).trim().toLowerCase();
+              return cellValue === searchValue;
+            });
+            
+            if (matchedRow && matchedRow[supContactIdx]) {
+              supervisorMobile = String(matchedRow[supContactIdx]).trim();
+            }
           }
         }
+      } catch (lookupError) {
+        console.error("Failed to fetch contact from Tools and Machines Master Stock lookup system:", lookupError);
       }
-    } catch (lookupError) {
-      console.error("Failed to fetch contact from Tools and Machines Master Stock lookup system:", lookupError);
     }
 
     // ===================================================================================
@@ -91,7 +99,7 @@ export async function POST(request: Request) {
     async function appendToSheetDynamic(
       sheetName: string, 
       targetItems: any[], 
-      meta: { supervisor: string; location?: string; issuedTo?: string; expectedReturn?: string; jiraTicketNo?: string }
+      meta: { supervisor: string; supervisorMobile: string; location?: string; issuedTo?: string; expectedReturn?: string; jiraTicketNo?: string }
     ) {
       if (targetItems.length === 0) return;
 
@@ -113,14 +121,22 @@ export async function POST(request: Request) {
       const idxSNo = cleanHeaders.findIndex(h => h.includes('s. no') || h.includes('s.no') || h === 'sl');
       const idxTimestamp = cleanHeaders.indexOf('timestamp');
       const idxSupervisor = cleanHeaders.findIndex(h => h.includes('supervisor name') || h === 'supervisor');
-      const idxMobile = cleanHeaders.findIndex(h => h.includes('mobile') || h.includes('phone') || h.includes('contact'));
+      
+      // Targets headers like "Supervisor Mobile Number", "Mobile Number", "Contact No", etc.
+      const idxMobile = cleanHeaders.findIndex(h => 
+        h.includes('supervisor mobile') || 
+        h.includes('mobile number') || 
+        h.includes('mobile') || 
+        h.includes('phone') || 
+        h.includes('contact')
+      );
+      
       const idxLocation = cleanHeaders.indexOf('location');
       const idxIssuedTo = cleanHeaders.findIndex(h => h.includes('issued to'));
       const idxItemName = cleanHeaders.findIndex(h => h.includes('name') && (h.includes('tool') || h.includes('machine') || h.includes('item')));
       const idxQuantity = cleanHeaders.indexOf('quantity');
       const idxReturn = cleanHeaders.findIndex(h => h.includes('return'));
       
-      // 🛠️ UPDATED: Perfect match logic targeting "Jira Ticket Number" (without trailing dots)
       const idxJira = cleanHeaders.findIndex(h => 
         h.includes('jira ticket number') || 
         h.includes('jira ticket no') || 
@@ -135,14 +151,12 @@ export async function POST(request: Request) {
         if (idxSNo !== -1) rowData[idxSNo] = '=ROW()-1';
         if (idxTimestamp !== -1) rowData[idxTimestamp] = timestamp;
         if (idxSupervisor !== -1) rowData[idxSupervisor] = String(meta.supervisor).trim();
-        if (idxMobile !== -1) rowData[idxMobile] = supervisorMobile; 
+        if (idxMobile !== -1) rowData[idxMobile] = String(meta.supervisorMobile).trim(); 
         if (idxLocation !== -1) rowData[idxLocation] = String(meta.location || '').trim();
         if (idxIssuedTo !== -1) rowData[idxIssuedTo] = String(meta.issuedTo || '').trim();
         if (idxItemName !== -1) rowData[idxItemName] = String(item.itemName || 'Unknown').trim();
         if (idxQuantity !== -1) rowData[idxQuantity] = Number(item.quantity) || 1;
         if (idxReturn !== -1) rowData[idxReturn] = String(meta.expectedReturn || '').trim();
-        
-        // Writes the value (regardless of if it is a number or text) directly into the mapped cell
         if (idxJira !== -1) rowData[idxJira] = String(meta.jiraTicketNo || '').trim();
 
         return rowData;
@@ -156,7 +170,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const metaArgs = { supervisor, location, expectedReturn, issuedTo, jiraTicketNo };
+    const metaArgs = { supervisor, supervisorMobile, location, expectedReturn, issuedTo, jiraTicketNo };
 
     // Match output destinations cleanly
     if (formClass === 'consumable') {
@@ -206,7 +220,7 @@ export async function POST(request: Request) {
                 <tbody>
                   <tr><td style="padding: 6px 0; font-weight: bold; width: 150px;">Form Type:</td><td>${formTypeName}</td></tr>
                   <tr><td style="padding: 6px 0; font-weight: bold;">Supervisor:</td><td>${supervisor}</td></tr>
-                  <tr><td style="padding: 6px 0; font-weight: bold;">Mobile Line:</td><td>${supervisorMobile || 'Not Found in Master Sheet'}</td></tr>
+                  <tr><td style="padding: 6px 0; font-weight: bold;">Mobile Line:</td><td>${supervisorMobile || 'N/A'}</td></tr>
                   <tr><td style="padding: 6px 0; font-weight: bold;">Site Location:</td><td>${location || 'N/A'}</td></tr>
                   <tr><td style="padding: 6px 0; font-weight: bold;">Issued To:</td><td>${issuedTo || 'N/A'}</td></tr>
                   <tr><td style="padding: 6px 0; font-weight: bold;">Expected Return:</td><td>${expectedReturn || 'N/A'}</td></tr>

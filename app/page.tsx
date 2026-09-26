@@ -21,6 +21,7 @@ export default function TrackerPortal() {
 
   const [formData, setFormData] = useState({
     supervisor: '',
+    supervisorMobile: '',
     location: '',
     expectedReturn: '',
     issuedTo: 'Civil Dept',
@@ -138,14 +139,15 @@ export default function TrackerPortal() {
     setFormData(prev => ({
       ...prev,
       issuedTo: department === 'Civil' ? 'Civil Dept' : 'Other Depts',
-      supervisor: '' // Resets supervisor selection when switching departments
+      supervisor: '', 
+      supervisorMobile: '' // Reset mobile number when department toggles
     }));
     setSupSearch('');
   }, [department]);
 
   const handleModeSelection = (mode: 'returnable' | 'consumable' | 'raw_materials') => {
     setFormMode(mode);
-    setFormData({ supervisor: '', location: '', expectedReturn: '', issuedTo: 'Civil Dept', jiraTicket: '' });
+    setFormData({ supervisor: '', supervisorMobile: '', location: '', expectedReturn: '', issuedTo: 'Civil Dept', jiraTicket: '' });
     setDepartment('Civil');
     setSupSearch('');
     setItemSearch({});
@@ -161,7 +163,7 @@ export default function TrackerPortal() {
     sessionStorage.removeItem('civil_items');
     sessionStorage.removeItem('civil_sup_search');
     sessionStorage.removeItem('civil_item_search');
-    setFormData({ supervisor: '', location: '', expectedReturn: '', issuedTo: 'Civil Dept', jiraTicket: '' });
+    setFormData({ supervisor: '', supervisorMobile: '', location: '', expectedReturn: '', issuedTo: 'Civil Dept', jiraTicket: '' });
     setDepartment('Civil');
     setSupSearch('');
     setItemSearch({});
@@ -231,6 +233,11 @@ export default function TrackerPortal() {
 
     if (!formData.supervisor || !formData.issuedTo || items.some(i => !i.itemName)) {
       setMessage({ text: 'Please complete all required fields and item selections.', isError: true });
+      return;
+    }
+
+    if (department === 'Other' && !formData.supervisorMobile.trim()) {
+      setMessage({ text: 'Supervisor Mobile Number is required for Other Depts.', isError: true });
       return;
     }
 
@@ -363,8 +370,8 @@ export default function TrackerPortal() {
               </div>
             </div>
 
-            {/* Dynamic Supervisor Field */}
-            <div className="flex flex-col space-y-1 relative col-span-1 sm:col-span-2" ref={supervisorRef}>
+            {/* Dynamic Supervisor Name Field */}
+            <div className={`flex flex-col space-y-1 relative ${department === 'Other' ? 'col-span-1 sm:col-span-1' : 'col-span-1 sm:col-span-2'}`} ref={supervisorRef}>
               <div className="flex justify-between items-center">
                 <label className="text-sm font-medium text-gray-700">Supervisor Name</label>
                 {loading && department === 'Civil' && (
@@ -424,6 +431,21 @@ export default function TrackerPortal() {
                 />
               )}
             </div>
+
+            {/* Supervisor Mobile Number (Shown ONLY when Issued To = Other Depts) */}
+            {department === 'Other' && (
+              <div className="flex flex-col space-y-1 col-span-1 sm:col-span-1">
+                <label className="text-sm font-medium text-gray-700">Supervisor Mobile Number</label>
+                <input
+                  type="tel"
+                  required
+                  placeholder="e.g. +91 9876543210"
+                  className="w-full bg-gray-50 border border-gray-300 rounded-md p-2 text-sm text-gray-800 focus:ring-1 focus:ring-blue-500 outline-none"
+                  value={formData.supervisorMobile}
+                  onChange={(e) => setFormData({ ...formData, supervisorMobile: e.target.value })}
+                />
+              </div>
+            )}
 
             {formMode === 'raw_materials' && (
               <div className="flex flex-col space-y-1 col-span-1 sm:col-span-2">
