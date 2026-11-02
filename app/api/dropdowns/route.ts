@@ -55,7 +55,7 @@ export async function GET() {
     try {
       const mainRes = await sheets.spreadsheets.values.get({ 
         spreadsheetId, 
-        range: `'Tools and Machines Master Stock'!A1:Z500` 
+        range: `'Tools and Machines Master Stock'!A1:AZ500` 
       });
       const mainRows = mainRes.data.values || [];
       
