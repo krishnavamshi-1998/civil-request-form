@@ -106,7 +106,7 @@ export async function GET() {
     // 🛡️ SAFE FETCH 2: Consumables Master Stock
     // ==========================================
     try {
-      const conRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'Consumables Master Stock'!A1:Z500` });
+      const conRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'Consumables Master Stock'!A1:AZ500` });
       const conRows = conRes.data.values || [];
       
       if (conRows.length > 0) {
@@ -138,7 +138,7 @@ export async function GET() {
     // 🛡️ SAFE FETCH 3: Raw Materials Master Stock
     // ==========================================
     try {
-      const rawRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'Raw Materials Master Stock'!A1:Z500` });
+      const rawRes = await sheets.spreadsheets.values.get({ spreadsheetId, range: `'Raw Materials Master Stock'!A1:AZ500` });
       const rawRows = rawRes.data.values || [];
       
       if (rawRows.length > 0) {
