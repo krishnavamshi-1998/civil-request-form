@@ -190,7 +190,7 @@ export async function POST(request: Request) {
     // 📧 EMAIL DISPATCHER 
     // ==========================================
     try {
-      const managerEmail = "anandsk333@gmail.com"; 
+      const managerEmail = "ishaengg.warehouse@sadhguru.org"; 
       const senderEmail = process.env.ALERT_EMAIL_USER;       
       const senderPass = process.env.ALERT_EMAIL_PASS;       
 
