@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { requiresMaterialPurpose } from './material-purpose';
 
 interface DropdownItem {
   name: string;
@@ -11,6 +12,7 @@ interface FormItem {
   type: 'Tools' | 'Machine' | 'Consumable' | 'Raw Material';
   itemName: string;
   quantity: string;
+  materialPurpose?: string;
 }
 
 type FormMode = 'selection' | 'returnable' | 'consumable' | 'raw_materials';
@@ -197,10 +199,10 @@ export default function TrackerPortal() {
     }
   };
 
-  const updateItemField = (index: number, field: keyof FormItem, value: FormItem[keyof FormItem]) => {
+  const updateItemField = (index: number, field: keyof FormItem, value: string) => {
     const updated = [...items];
     if (field === 'type') {
-      updated[index] = { ...updated[index], type: value as FormItem['type'], itemName: '' };
+      updated[index] = { ...updated[index], type: value as FormItem['type'], itemName: '', materialPurpose: '' };
       setItemSearch({ ...itemSearch, [index]: '' });
     } else if (field === 'quantity') {
       let cleanVal = String(value).replace(/[^0-9.]/g, '');
@@ -209,6 +211,8 @@ export default function TrackerPortal() {
         cleanVal = `${parts[0]}.${parts.slice(1).join('')}`;
       }
       updated[index].quantity = cleanVal;
+    } else if (field === 'itemName' && value !== updated[index].itemName) {
+      updated[index] = { ...updated[index], itemName: value, materialPurpose: '' };
     } else {
       updated[index] = { ...updated[index], [field]: value };
     }
@@ -238,6 +242,15 @@ export default function TrackerPortal() {
 
     if (department === 'Other' && !formData.supervisorMobile.trim()) {
       setMessage({ text: 'Supervisor Mobile Number is required for Other Depts.', isError: true });
+      return;
+    }
+
+    const missingPurposeIndex = items.findIndex(item =>
+      requiresMaterialPurpose(formMode, item.itemName) && !item.materialPurpose?.trim()
+    );
+    if (missingPurposeIndex !== -1) {
+      setMessage({ text: `Enter the purpose of material for ${items[missingPurposeIndex].itemName}.`, isError: true });
+      document.getElementById(`material-purpose-${missingPurposeIndex}`)?.focus();
       return;
     }
 
@@ -502,8 +515,9 @@ export default function TrackerPortal() {
                     masterList = rawItems;
                   }
 
-                  const currentSearch = itemSearch[index] || '';
+                  const currentSearch = item.itemName || itemSearch[index] || '';
                   const isOpen = itemOpen[index] || false;
+                  const showPurpose = requiresMaterialPurpose(formMode, item.itemName);
                   
                   const filteredItems = masterList.filter(availItem => {
                     const searchTerms = currentSearch.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -528,7 +542,7 @@ export default function TrackerPortal() {
                         </div>
                       )}
 
-                      <div className={`w-full flex flex-col space-y-1 relative ${formMode === 'returnable' ? 'sm:w-2/4' : 'sm:w-3/4'}`} ref={(el) => { itemsRefs.current[index] = el; }}>
+                      <div className={`w-full min-w-0 flex flex-col space-y-1 relative ${showPurpose ? 'sm:flex-1' : formMode === 'returnable' ? 'sm:w-2/4' : 'sm:w-3/4'}`} ref={(el) => { itemsRefs.current[index] = el; }}>
                         <label className="text-xs font-medium text-gray-600">Item Selection</label>
                         <div className="relative">
                           <input
@@ -569,6 +583,21 @@ export default function TrackerPortal() {
                           )}
                         </div>
                       </div>
+
+                      {showPurpose && (
+                        <div className="w-full min-w-0 flex flex-col space-y-1 sm:flex-1">
+                          <label htmlFor={`material-purpose-${index}`} className="text-xs font-medium text-gray-600">Purpose of Material</label>
+                          <input
+                            id={`material-purpose-${index}`}
+                            type="text"
+                            required
+                            placeholder="e.g. Vehicle, Tractor, Machine"
+                            className="w-full bg-white border border-gray-300 rounded-md p-2 text-sm text-gray-800 focus:ring-1 focus:ring-blue-500 outline-none"
+                            value={item.materialPurpose ?? ''}
+                            onChange={(e) => updateItemField(index, 'materialPurpose', e.target.value)}
+                          />
+                        </div>
+                      )}
 
                       <div className="w-full sm:w-1/4 flex flex-col space-y-1">
                         <label className="text-xs font-medium text-gray-600">Quantity</label>

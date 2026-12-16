@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { google } from 'googleapis';
 import nodemailer from 'nodemailer';
+import { requiresMaterialPurpose } from '../../material-purpose';
 
 export async function POST(request: Request) {
   try {
@@ -14,6 +15,12 @@ export async function POST(request: Request) {
 
     if (!supervisor || !items || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ success: false, error: 'Missing or invalid required information.' }, { status: 400 });
+    }
+
+    const missingPurpose = items.find(item => requiresMaterialPurpose(formClass, item?.itemName) &&
+      (typeof item.materialPurpose !== 'string' || !item.materialPurpose.trim()));
+    if (missingPurpose) {
+      return NextResponse.json({ success: false, error: `Enter the purpose of material for ${missingPurpose.itemName}.` }, { status: 400 });
     }
 
     const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
@@ -136,6 +143,10 @@ export async function POST(request: Request) {
       const idxItemName = cleanHeaders.findIndex(h => h.includes('name') && (h.includes('tool') || h.includes('machine') || h.includes('item')));
       const idxQuantity = cleanHeaders.indexOf('quantity');
       const idxReturn = cleanHeaders.findIndex(h => h.includes('return'));
+      const idxPurpose = sheetName === 'Consumables' ? cleanHeaders.indexOf('purpose of material') : -1;
+      if (idxPurpose === -1 && targetItems.some(item => requiresMaterialPurpose(formClass, item.itemName))) {
+        throw new Error('The Consumables sheet is missing the Purpose of Material column.');
+      }
       
       const idxJira = cleanHeaders.findIndex(h => 
         h.includes('jira ticket number') || 
@@ -145,7 +156,7 @@ export async function POST(request: Request) {
       );
 
       const rowsToAppend = targetItems.map((item: any) => {
-        const maxIndex = Math.max(0, idxSNo, idxTimestamp, idxSupervisor, idxMobile, idxLocation, idxIssuedTo, idxItemName, idxQuantity, idxReturn, idxJira);
+        const maxIndex = Math.max(0, idxSNo, idxTimestamp, idxSupervisor, idxMobile, idxLocation, idxIssuedTo, idxItemName, idxQuantity, idxReturn, idxJira, idxPurpose);
         const rowData = new Array(maxIndex + 1).fill('');
 
         if (idxSNo !== -1) rowData[idxSNo] = '=ROW()-1';
@@ -158,6 +169,10 @@ export async function POST(request: Request) {
         if (idxQuantity !== -1) rowData[idxQuantity] = Number(item.quantity) || 1;
         if (idxReturn !== -1) rowData[idxReturn] = String(meta.expectedReturn || '').trim();
         if (idxJira !== -1) rowData[idxJira] = String(meta.jiraTicketNo || '').trim();
+        if (idxPurpose !== -1 && requiresMaterialPurpose(formClass, item.itemName)) {
+          // Keep the purpose as text while allowing the existing serial number formula.
+          rowData[idxPurpose] = `'${item.materialPurpose}`;
+        }
 
         return rowData;
       });
